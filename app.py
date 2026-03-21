@@ -9,59 +9,59 @@ st.title("🤖 CreditWise: AI Loan Predictor")
 @st.cache_data
 def load_and_train():
     df = pd.read_csv("loan_approval_data.csv")
-    df.columns = df.columns.str.strip()
+    df.columns = df.columns.str.strip() # Remove hidden spaces
     
-    # Handle missing values simply
+    # --- DYNAMIC COLUMN DETECTION ---
+    # We find the best matching columns so the code doesn't crash
+    score_col = next((c for c in df.columns if 'score' in c.lower()), df.columns[0])
+    income_col = next((c for c in df.columns if 'income' in c.lower()), df.columns[1])
+    edu_col = next((c for c in df.columns if 'education' in c.lower()), df.columns[2])
+    status_col = next((c for c in df.columns if 'approved' in c.lower() or 'status' in c.lower()), df.columns[-1])
+
     df = df.dropna()
 
-    # Encode Categorical Data (Turning Text into Numbers for AI)
-    le = LabelEncoder()
-    # Let's encode Education and Loan_Status (Yes/No)
-    df['Education_Encoded'] = le.fit_transform(df['Education_Level'])
-    df['Status_Encoded'] = le.fit_transform(df['Loan_Approved']) # 1 for Yes, 0 for No
+    le_edu = LabelEncoder()
+    le_status = LabelEncoder()
     
-    # Define Features (X) and Target (y)
-    # Using Credit_Score, Income, and Education to predict
-    X = df[['Credit_Score', 'income_annum', 'Education_Encoded']]
-    y = df['Status_Encoded']
+    df['Edu_Enc'] = le_edu.fit_transform(df[edu_col])
+    df['Target'] = le_status.fit_transform(df[status_col])
+    
+    # Train Model
+    X = df[[score_col, income_col, 'Edu_Enc']]
+    y = df['Target']
     
     model = RandomForestClassifier(n_estimators=100)
     model.fit(X, y)
     
-    return df, model, le
+    return df, model, le_edu, le_status, score_col, income_col, edu_col
 
 try:
-    df, model, le = load_and_train()
+    df, model, le_edu, le_status, score_col, income_col, edu_col = load_and_train()
 
-    # --- INPUT SECTION ---
     st.header("🔍 Check New Applicant Eligibility")
     col1, col2, col3 = st.columns(3)
     
     with col1:
-        u_score = st.number_input("Credit Score", 300, 900, 700)
+        u_score = st.number_input(f"Enter {score_col}", 300, 900, 700)
     with col2:
-        u_income = st.number_input("Annual Income ($)", 0, 1000000, 50000)
+        u_income = st.number_input(f"Enter {income_col}", 0, 1000000, 50000)
     with col3:
-        u_edu = st.selectbox("Education Level", df['Education_Level'].unique())
+        u_edu = st.selectbox(f"Select {edu_col}", df[edu_col].unique())
 
     if st.button("Predict Approval Status"):
-        # Convert user's education choice back to the number the AI understands
-        edu_encoded = 1 if u_edu == "Graduate" else 0 
-        
-        # Make Prediction
+        edu_encoded = le_edu.transform([u_edu])[0]
         prediction = model.predict([[u_score, u_income, edu_encoded]])
-        probability = model.predict_proba([[u_score, u_income, edu_encoded]])[0][1]
-
+        
         if prediction[0] == 1:
-            st.success(f"✅ Approved! Confidence: {probability:.2%}")
+            st.success("✅ Prediction: LOAN APPROVED")
             st.balloons()
         else:
-            st.error(f"❌ Rejected. Confidence: {1-probability:.2%}")
+            st.error("❌ Prediction: LOAN REJECTED")
 
-    # --- VISUALIZATION SECTION ---
     st.divider()
-    st.subheader("Data Insights")
-    st.dataframe(df.head(5))
+    st.subheader("Reference Data Preview")
+    st.dataframe(df[[score_col, income_col, edu_col]].head())
 
 except Exception as e:
     st.error(f"Error: {e}")
+    st.info("Check your CSV column names. The app is looking for columns related to 'income', 'score', and 'education'.")
